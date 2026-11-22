@@ -24,15 +24,26 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
   endif()
 endif()
 
+find_package(Threads REQUIRED)
+
 add_library(cmf_wire
   src/transport/uds_framing.cc
-  src/transport/bus_framing.cc)
+  src/transport/bus_framing.cc
+  src/transport/shm_queue.cc
+  src/transport/spsc_bus.cc)
 add_library(cmf::wire ALIAS cmf_wire)
 
 target_include_directories(cmf_wire
   PUBLIC
     "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>")
 target_compile_features(cmf_wire PUBLIC cxx_std_20)
+target_link_libraries(cmf_wire PUBLIC Threads::Threads)
+
+# shm_open lives in librt on older glibc; unused where it is already in libc.
+find_library(CMF_LIBRT rt)
+if(CMF_LIBRT)
+  target_link_libraries(cmf_wire PUBLIC ${CMF_LIBRT})
+endif()
 
 if(MSVC)
   target_compile_options(cmf_wire PRIVATE /W4)

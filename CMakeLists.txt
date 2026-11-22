@@ -1,0 +1,41 @@
+# Protocol frames. backtest-engine and trading-engine add_subdirectory this
+# directory; it does not configure the venue.
+#
+# Opened on its own (clangd, `make build`), the block below is the project.
+# Parents already called project(), so that block stays off there.
+#
+# The alias lives here. Callers in this directory and below see cmf::wire.
+# A parent CMakeLists links the real target cmf_wire: an alias created in a
+# subdirectory is not visible to the parent.
+
+cmake_minimum_required(VERSION 3.14)
+
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+  project(wire-engine
+    VERSION 0.1.0
+    DESCRIPTION "Protocol frames shared by the venue and the trading engine"
+    LANGUAGES CXX)
+  set(CMAKE_CXX_STANDARD 20)
+  set(CMAKE_CXX_STANDARD_REQUIRED ON)
+  set(CMAKE_CXX_EXTENSIONS OFF)
+  set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+  if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE RelWithDebInfo CACHE STRING "" FORCE)
+  endif()
+endif()
+
+add_library(cmf_wire
+  src/transport/uds_framing.cc
+  src/transport/bus_framing.cc)
+add_library(cmf::wire ALIAS cmf_wire)
+
+target_include_directories(cmf_wire
+  PUBLIC
+    "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>")
+target_compile_features(cmf_wire PUBLIC cxx_std_20)
+
+if(MSVC)
+  target_compile_options(cmf_wire PRIVATE /W4)
+else()
+  target_compile_options(cmf_wire PRIVATE -Wall -Wextra -Wpedantic)
+endif()

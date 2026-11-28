@@ -14,7 +14,6 @@ constexpr std::size_t kTradeReserve = 16;
 
 // Smallest on-wire element. A count is allocated only when the unread bytes can
 // hold that many elements; a hostile u32 must not request gigabytes.
-constexpr std::uint32_t kMaxComponents = 3;
 constexpr std::size_t kMinComponentBytes = 21;   // 5×string + role
 constexpr std::size_t kMinSlotConfigBytes = 24;  // slot + 2×u64 + string
 constexpr std::size_t kMinOrderBytes = 42;       // ids + string + side + price + qty + tif
@@ -218,7 +217,7 @@ bool DecodeBusOpen(const std::uint8_t* data, std::size_t size, BusOpen& out) {
         !ReadU32(p, end, n_comp)) {
         return false;
     }
-    if (n_comp > kMaxComponents || !CountFits(p, end, n_comp, kMinComponentBytes)) {
+    if (n_comp > kMaxBusComponents || !CountFits(p, end, n_comp, kMinComponentBytes)) {
         return false;
     }
     tmp.components.reserve(n_comp);

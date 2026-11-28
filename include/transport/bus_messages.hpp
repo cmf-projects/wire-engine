@@ -11,6 +11,9 @@
 
 namespace transport {
 
+// One spot, one future per expiry, and one book per option strike.
+inline constexpr std::uint32_t kMaxBusComponents = 1024;
+
 enum class BusMsgType : std::uint32_t {
     Unspecified = 0,  // idle / invalid; never on the wire as a real message
     Open = 1,         // engine → venue (in)
@@ -215,8 +218,8 @@ struct BusError {
         why = "empty population_id";
         return false;
     }
-    if (open.components.empty() || open.components.size() > 3) {
-        why = "components must be 1…3";
+    if (open.components.empty() || open.components.size() > kMaxBusComponents) {
+        why = "components must be 1…1024";
         return false;
     }
     if (open.slots.empty()) {

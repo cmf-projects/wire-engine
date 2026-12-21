@@ -7,11 +7,11 @@
 namespace transport {
 namespace {
 
-// Optional Open trailer. Without negotiation both frames retain the old layout.
-constexpr std::uint8_t kObserveSlots = 1;
-// A frame cannot fit 2^31 trades. The high bit marks a non-observing slot,
-// which may still carry terminal reports (e.g. an expired instrument).
-constexpr std::uint32_t kNoObservation = 1u << 31;
+// Optional Open trailer. Only the combined observation + drain mode is valid.
+constexpr std::uint8_t kObserveAndDrain = 0x03;
+// A frame cannot fit 2^31 slots or trades. The flags occupy different counts.
+constexpr std::uint32_t kMarketDrain = 1u << 31;    // Tick.n_slots
+constexpr std::uint32_t kNoObservation = 1u << 31;  // SlotTick.n_trades
 
 // Decode buffer hints. Longer books and trade lists grow the vectors.
 constexpr std::size_t kLevelReserve = 64;
@@ -208,7 +208,7 @@ void EncodeBusOpenInto(const BusOpen& msg, std::vector<std::uint8_t>& out) {
         AppendString(out, s.impact_lambda);
     }
     if (msg.slot_observations) {
-        out.push_back(kObserveSlots);
+        out.push_back(kObserveAndDrain);
     }
 }
 
@@ -262,7 +262,7 @@ bool DecodeBusOpen(const std::uint8_t* data, std::size_t size, BusOpen& out) {
         }
         tmp.slots.push_back(std::move(s));
     }
-    if (p != end && *p == kObserveSlots) {
+    if (p != end && *p == kObserveAndDrain) {
         tmp.slot_observations = true;
         ++p;
     }
@@ -314,7 +314,8 @@ void EncodeBusTickInto(const BusTick& msg, std::vector<std::uint8_t>& out) {
     for (std::uint32_t i = 0; i < msg.n_books; ++i) {
         AppendBookUpdate(out, msg.books[i]);
     }
-    AppendU32(out, static_cast<std::uint32_t>(msg.slots.size()));
+    const auto count = static_cast<std::uint32_t>(msg.slots.size());
+    AppendU32(out, msg.market_drain ? count | kMarketDrain : count);
     for (const auto& slot : msg.slots) {
         AppendSlotTick(out, slot);
     }
@@ -339,6 +340,8 @@ bool DecodeBusTick(const std::uint8_t* data, std::size_t size, BusTick& out) {
     if (!ReadU32(p, end, n_slots)) {
         return false;
     }
+    out.market_drain = (n_slots & kMarketDrain) != 0;
+    n_slots &= ~kMarketDrain;
     if (!CountFits(p, end, n_slots, kMinSlotTickBytes)) {
         return false;
     }

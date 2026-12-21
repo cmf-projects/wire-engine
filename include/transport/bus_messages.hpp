@@ -11,8 +11,10 @@
 
 namespace transport {
 
-// Exact capability/notification strings in successful CreateAck and OrdersAck.
-inline constexpr char kSlotObservations[] = "slot_observations=true";
+// Successful CreateAck advertises both Tick flags as one capability. The
+// original observation-only draft cannot decode the drain bit in n_slots.
+inline constexpr char kSlotObservations[] = "slot_observations=true,market_drain=true";
+// Successful OrdersAck may carry this notice even without Tick extensions.
 inline constexpr char kMarketEofMessage[] = "market_eof=true";
 
 // One spot, one future per expiry, and one book per option strike.
@@ -86,7 +88,7 @@ struct BusOpen {
     std::int64_t step_ns = -1;
     std::vector<BusComponent> components;
     std::vector<BusSlotConfig> slots;
-    // Opt in only after the venue has advertised kSlotObservations in CreateAck.
+    // Opt in to both Tick flags only if CreateAck.message == kSlotObservations.
     bool slot_observations = false;
 };
 
@@ -137,7 +139,7 @@ struct BusSlotTick {
     std::uint32_t n_books = 0;
     std::vector<BusBookUpdate> books;
     std::vector<BusTrade> trades;
-    // Always apply execution reports. Only run a strategy on its observation ticks.
+    // Always apply execution reports. An observing slot may decide only before drain.
     bool observe = true;
 };
 
@@ -147,6 +149,9 @@ struct BusTick {
     std::uint32_t n_books = 0;
     std::vector<BusBookUpdate> books;  // shared seed (often empty with per-slot md_lag)
     std::vector<BusSlotTick> slots;    // one entry per strategy; count does not shrink
+    // True strictly after the final common market observation. Apply reports
+    // and advance to End without submitting new orders. Requires opt-in.
+    bool market_drain = false;
 };
 
 struct BusOrder {

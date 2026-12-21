@@ -6,12 +6,16 @@ namespace transport {
 namespace {
 
 constexpr std::size_t kHeaderSize = 8;  // type + payload_size
+constexpr std::uint8_t kRequestSourceTimestamps = 0x04;
 
 }  // namespace
 
 std::vector<std::uint8_t> EncodeCreateQueues(const CreateQueues& msg) {
     std::vector<std::uint8_t> out;
     AppendString(out, msg.population_id);
+    if (msg.source_timestamps) {
+        out.push_back(kRequestSourceTimestamps);
+    }
     return out;
 }
 
@@ -19,7 +23,14 @@ bool DecodeCreateQueues(const std::uint8_t* data, std::size_t size, CreateQueues
     const std::uint8_t* p = data;
     const std::uint8_t* end = data + size;
     CreateQueues tmp;
-    if (!ReadString(p, end, tmp.population_id) || p != end) {
+    if (!ReadString(p, end, tmp.population_id)) {
+        return false;
+    }
+    if (p != end && *p == kRequestSourceTimestamps) {
+        tmp.source_timestamps = true;
+        ++p;
+    }
+    if (p != end) {
         return false;
     }
     out = std::move(tmp);

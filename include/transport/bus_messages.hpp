@@ -6,6 +6,7 @@
 #include "transport/control.hpp"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -14,6 +15,9 @@ namespace transport {
 // Successful CreateAck advertises both Tick flags as one capability. The
 // original observation-only draft cannot decode the drain bit in n_slots.
 inline constexpr char kSlotObservations[] = "slot_observations=true,market_drain=true";
+// Successful CreateAck when CreateQueues requested book source timestamps.
+inline constexpr char kSourceTimestamps[] =
+    "slot_observations=true,market_drain=true,source_timestamps=true";
 // Successful OrdersAck may carry this notice even without Tick extensions.
 inline constexpr char kMarketEofMessage[] = "market_eof=true";
 
@@ -88,7 +92,7 @@ struct BusOpen {
     std::int64_t step_ns = -1;
     std::vector<BusComponent> components;
     std::vector<BusSlotConfig> slots;
-    // Opt in to both Tick flags only if CreateAck.message == kSlotObservations.
+    // Opt in to both Tick flags after kSlotObservations or kSourceTimestamps.
     bool slot_observations = false;
 };
 
@@ -122,6 +126,8 @@ struct BusBookUpdate {
     BusBookPatchKind kind = BusBookPatchKind::Unspecified;
     std::vector<BusBookLevel> bids;
     std::vector<BusBookLevel> asks;
+    // Source market time in nanoseconds, at most pop_ts_ns. Zero is valid.
+    std::optional<std::uint64_t> source_ts_ns{};
 };
 
 struct BusTrade {

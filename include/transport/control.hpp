@@ -40,6 +40,7 @@ enum class SessionEndStatus : std::uint8_t {
 // Engine → venue: allocate SPSC pair for this population.
 struct CreateQueues {
     std::string population_id;
+    bool source_timestamps = false;
 };
 
 // Venue → Engine after CreateQueues.

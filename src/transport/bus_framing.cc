@@ -7,8 +7,13 @@
 namespace transport {
 namespace {
 
-// Decode buffer hints. Not fields on the wire. A longer book or trade list
-// still decodes; the vector grows.
+// Optional Open trailer. Only the combined observation + drain mode is valid.
+constexpr std::uint8_t kObserveAndDrain = 0x03;
+// A frame cannot fit 2^31 slots or trades. The flags occupy different counts.
+constexpr std::uint32_t kMarketDrain = 1u << 31;    // Tick.n_slots
+constexpr std::uint32_t kNoObservation = 1u << 31;  // SlotTick.n_trades
+
+// Decode buffer hints. Longer books and trade lists grow the vectors.
 constexpr std::size_t kLevelReserve = 64;
 constexpr std::size_t kTradeReserve = 16;
 
@@ -140,7 +145,8 @@ void AppendSlotTick(std::vector<std::uint8_t>& out, const BusSlotTick& slot) {
     for (std::uint32_t i = 0; i < slot.n_books; ++i) {
         AppendBookUpdate(out, slot.books[i]);
     }
-    AppendU32(out, static_cast<std::uint32_t>(slot.trades.size()));
+    const auto count = static_cast<std::uint32_t>(slot.trades.size());
+    AppendU32(out, slot.observe ? count : count | kNoObservation);
     for (const auto& trade : slot.trades) {
         AppendTrade(out, trade);
     }
@@ -157,6 +163,8 @@ void AppendSlotTick(std::vector<std::uint8_t>& out, const BusSlotTick& slot) {
     if (!ReadU32(p, end, n_trades)) {
         return false;
     }
+    slot.observe = (n_trades & kNoObservation) == 0;
+    n_trades &= ~kNoObservation;
     // No trades this tick: size 0, the trade buffer stays. Otherwise overwrite
     // the live prefix; resize only changes length.
     if (n_trades == 0) {
@@ -198,6 +206,9 @@ void EncodeBusOpenInto(const BusOpen& msg, std::vector<std::uint8_t>& out) {
         AppendU64(out, s.md_lag_ns);
         AppendU64(out, s.delta_ns);
         AppendString(out, s.impact_lambda);
+    }
+    if (msg.slot_observations) {
+        out.push_back(kObserveAndDrain);
     }
 }
 
@@ -251,6 +262,10 @@ bool DecodeBusOpen(const std::uint8_t* data, std::size_t size, BusOpen& out) {
         }
         tmp.slots.push_back(std::move(s));
     }
+    if (p != end && *p == kObserveAndDrain) {
+        tmp.slot_observations = true;
+        ++p;
+    }
     if (p != end) {
         return false;
     }
@@ -299,7 +314,8 @@ void EncodeBusTickInto(const BusTick& msg, std::vector<std::uint8_t>& out) {
     for (std::uint32_t i = 0; i < msg.n_books; ++i) {
         AppendBookUpdate(out, msg.books[i]);
     }
-    AppendU32(out, static_cast<std::uint32_t>(msg.slots.size()));
+    const auto count = static_cast<std::uint32_t>(msg.slots.size());
+    AppendU32(out, msg.market_drain ? count | kMarketDrain : count);
     for (const auto& slot : msg.slots) {
         AppendSlotTick(out, slot);
     }
@@ -324,6 +340,8 @@ bool DecodeBusTick(const std::uint8_t* data, std::size_t size, BusTick& out) {
     if (!ReadU32(p, end, n_slots)) {
         return false;
     }
+    out.market_drain = (n_slots & kMarketDrain) != 0;
+    n_slots &= ~kMarketDrain;
     if (!CountFits(p, end, n_slots, kMinSlotTickBytes)) {
         return false;
     }

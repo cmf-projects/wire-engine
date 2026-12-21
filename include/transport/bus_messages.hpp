@@ -11,6 +11,10 @@
 
 namespace transport {
 
+// Exact capability/notification strings in successful CreateAck and OrdersAck.
+inline constexpr char kSlotObservations[] = "slot_observations=true";
+inline constexpr char kMarketEofMessage[] = "market_eof=true";
+
 // One spot, one future per expiry, and one book per option strike.
 inline constexpr std::uint32_t kMaxBusComponents = 1024;
 
@@ -82,6 +86,8 @@ struct BusOpen {
     std::int64_t step_ns = -1;
     std::vector<BusComponent> components;
     std::vector<BusSlotConfig> slots;
+    // Opt in only after the venue has advertised kSlotObservations in CreateAck.
+    bool slot_observations = false;
 };
 
 struct BusOpenAck {
@@ -131,6 +137,8 @@ struct BusSlotTick {
     std::uint32_t n_books = 0;
     std::vector<BusBookUpdate> books;
     std::vector<BusTrade> trades;
+    // Always apply execution reports. Only run a strategy on its observation ticks.
+    bool observe = true;
 };
 
 struct BusTick {

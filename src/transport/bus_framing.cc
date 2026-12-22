@@ -12,6 +12,7 @@ constexpr std::uint8_t kObserveAndDrain = 0x03;
 // A frame cannot fit 2^31 slots or trades. The flags occupy different counts.
 constexpr std::uint32_t kMarketDrain = 1u << 31;    // Tick.n_slots
 constexpr std::uint32_t kNoObservation = 1u << 31;  // SlotTick.n_trades
+constexpr std::uint8_t kHasSourceTime = 0x80;      // BookUpdate.kind
 
 // Decode buffer hints. Longer books and trade lists grow the vectors.
 constexpr std::size_t kLevelReserve = 64;
@@ -76,15 +77,20 @@ void AppendLevels(std::vector<std::uint8_t>& out, const std::vector<BusBookLevel
 
 void AppendBookUpdate(std::vector<std::uint8_t>& out, const BusBookUpdate& book) {
     AppendString(out, book.component_id);
-    out.push_back(static_cast<std::uint8_t>(book.kind));
+    const auto kind = static_cast<std::uint8_t>(book.kind);
+    out.push_back(book.source_ts_ns ? kind | kHasSourceTime : kind);
+    if (book.source_ts_ns) {
+        AppendU64(out, *book.source_ts_ns);
+    }
     AppendLevels(out, book.bids);
     AppendLevels(out, book.asks);
 }
 
 // Books of this message occupy the live prefix books[0, n). Each book's
 // component_id comes from its own header. Storage past n stays allocated;
-// its levels are cleared so a stale book is not readable.
+// its levels and source time are cleared so a stale book is not readable.
 [[nodiscard]] bool ReadComponentBooks(const std::uint8_t*& p, const std::uint8_t* end,
+                                      std::uint64_t pop_ts_ns,
                                       std::vector<BusBookUpdate>& books, std::uint32_t& n_books) {
     std::uint32_t n = 0;
     if (!ReadU32(p, end, n)) {
@@ -108,7 +114,16 @@ void AppendBookUpdate(std::vector<std::uint8_t>& out, const BusBookUpdate& book)
         if (!ReadString(p, end, book.component_id) || p >= end) {
             return false;
         }
-        book.kind = static_cast<BusBookPatchKind>(*p++);
+        const auto kind = *p++;
+        book.kind = static_cast<BusBookPatchKind>(kind & ~kHasSourceTime);
+        book.source_ts_ns.reset();
+        if (kind & kHasSourceTime) {
+            std::uint64_t ts = 0;
+            if (!ReadU64(p, end, ts) || ts > pop_ts_ns) {
+                return false;
+            }
+            book.source_ts_ns = ts;
+        }
         if (!ReadLevels(p, end, book.bids) || !ReadLevels(p, end, book.asks)) {
             return false;
         }
@@ -116,6 +131,7 @@ void AppendBookUpdate(std::vector<std::uint8_t>& out, const BusBookUpdate& book)
     for (std::size_t i = n; i < books.size(); ++i) {
         books[i].bids.clear();
         books[i].asks.clear();
+        books[i].source_ts_ns.reset();
     }
     n_books = n;
     return true;
@@ -152,12 +168,13 @@ void AppendSlotTick(std::vector<std::uint8_t>& out, const BusSlotTick& slot) {
     }
 }
 
-[[nodiscard]] bool ReadSlotTick(const std::uint8_t*& p, const std::uint8_t* end, BusSlotTick& slot) {
+[[nodiscard]] bool ReadSlotTick(const std::uint8_t*& p, const std::uint8_t* end,
+                               std::uint64_t pop_ts_ns, BusSlotTick& slot) {
     std::uint32_t n_trades = 0;
     if (!ReadU32(p, end, slot.slot_id)) {
         return false;
     }
-    if (!ReadComponentBooks(p, end, slot.books, slot.n_books)) {
+    if (!ReadComponentBooks(p, end, pop_ts_ns, slot.books, slot.n_books)) {
         return false;
     }
     if (!ReadU32(p, end, n_trades)) {
@@ -334,7 +351,7 @@ bool DecodeBusTick(const std::uint8_t* data, std::size_t size, BusTick& out) {
     if (!ReadU64(p, end, out.pop_ts_ns)) {
         return false;
     }
-    if (!ReadComponentBooks(p, end, out.books, out.n_books)) {
+    if (!ReadComponentBooks(p, end, out.pop_ts_ns, out.books, out.n_books)) {
         return false;
     }
     if (!ReadU32(p, end, n_slots)) {
@@ -356,7 +373,7 @@ bool DecodeBusTick(const std::uint8_t* data, std::size_t size, BusTick& out) {
         return false;
     }
     for (std::uint32_t i = 0; i < n_slots; ++i) {
-        if (!ReadSlotTick(p, end, out.slots[i])) {
+        if (!ReadSlotTick(p, end, out.pop_ts_ns, out.slots[i])) {
             return false;
         }
     }
